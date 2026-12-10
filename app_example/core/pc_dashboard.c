@@ -756,6 +756,10 @@ skip_sntp:
     /* Main loop */
     while (1)
     {
+        /* Link liveness + recovery.  Also the only place that notices an L2
+         * link which stayed associated but lost its IPv4 address. */
+        wifi_retry_periodic_check();
+
         if (!g_wifi_connected)
         {
             /* Tear down MQTT if it still thinks it is connected */
@@ -794,9 +798,8 @@ skip_sntp:
             }
             else
             {
-                /* Retries still in progress — update counters for UI popup,
-                 * then skip this MQTT cycle.                               */
-                wifi_retry_periodic_check();
+                /* Retries still in progress (the check already ran at the top
+                 * of this iteration) — skip this MQTT cycle. */
                 rtos_time_delay_ms(1000);
                 continue;
             }

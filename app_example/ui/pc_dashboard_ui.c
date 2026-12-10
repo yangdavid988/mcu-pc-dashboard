@@ -570,9 +570,13 @@ void dashboard_timer_cb(lv_timer_t* timer)
         /* Update message every tick */
         if (g_wifi_retry_exhausted)
         {
+            /* The watchdog in wifi_reconnect.c keeps probing, so this is no
+             * longer a "reboot the device" dead end. */
             lv_label_set_text_fmt(g_wifi_popup_msg,
-                                  "WiFi connection failed after\n multiple attempts(%d/%d).\n"
-                                  "Please check your AP router, and then\n     reboot the device.",
+                                  "WiFi lost - retrying every %d s.\n"
+                                  "The display recovers by itself\n"
+                                  "once the AP is back. (%d/%d)",
+                                  (int) (WIFI_RECONNECT_GRACE_MS / 1000u),
                                   (int) g_wifi_retry_current,
                                   (int) g_wifi_retry_max);
         }

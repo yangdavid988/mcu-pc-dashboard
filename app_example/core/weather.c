@@ -103,6 +103,10 @@ const char* weather_code_to_main(int code)
 
 #if WEATHER_FETCH_MCU == 1
 
+/* Owned by core/pc_dashboard.c, published by core/wifi_reconnect.c.  Declared
+ * here to avoid pulling in core/pc_dashboard.h and its LVGL headers. */
+extern volatile bool g_wifi_connected;
+
 /**
  * Build an HTTP 1.1 GET request header string.
  * Returns pointer to static buffer (caller should use before next call).
@@ -420,14 +424,34 @@ static bool fetch_weather(void)
  * Task entry (MCU mode: HTTP fetch every 10 minutes)
  * ======================================================================== */
 
+/* Sleep for total_ms, but return early when the link comes back so a recovered
+ * network refreshes the weather without waiting out the full interval. */
+static bool weather_sleep(uint32_t total_ms)
+{
+    bool was_connected = g_wifi_connected;
+
+    for (uint32_t slept = 0; slept < total_ms; slept += 1000)
+    {
+        rtos_time_delay_ms(1000);
+
+        if (g_wifi_connected && !was_connected)
+            return true;
+
+        was_connected = g_wifi_connected;
+    }
+
+    return false;
+}
+
 void weather_fetch_task(void* param)
 {
     (void) param;
 
     RTK_LOGI(TAG, "Weather task started (MCU mode)\n");
 
-    /* Wait for wifi + DHCP before first fetch */
-    while (COMPAT_CHECK_CONNECTIVITY(NETIF_WLAN_STA_INDEX) != CONNECTION_VALID)
+    /* Wait for the network.  g_wifi_connected is the single source of truth and
+     * is only set once an IPv4 address is in hand, which is what HTTP needs. */
+    while (!g_wifi_connected)
     {
         rtos_time_delay_ms(3000);
     }
@@ -447,7 +471,12 @@ void weather_fetch_task(void* param)
     /* Periodic fetch loop */
     while (1)
     {
-        rtos_time_delay_ms(WEATHER_UPDATE_INTERVAL_MS);
+        (void) weather_sleep(WEATHER_UPDATE_INTERVAL_MS);
+
+        /* Skip the cycle while offline instead of burning DNS/connect timeouts;
+         * weather_sleep() returns early as soon as the link is back. */
+        if (!g_wifi_connected)
+            continue;
 
         /* If fetch fails, retry up to 5 times before going back to the
          * normal 10-minute cycle */
